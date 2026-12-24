@@ -101,7 +101,7 @@ class BallAquisitionDetector:
         intersection_area = (intersection_x2 - intersection_x1) * (intersection_y2 - intersection_y1)
         ball_area = (bx2 - bx1) * (by2 - by1)
         
-        return intersection_area / ball_area
+        return intersection_area / ball_area if ball_area > 0 else 0.0
     
     def find_minimum_distance_to_ball(self, ball_center, player_bbox):
         """
@@ -154,7 +154,7 @@ class BallAquisitionDetector:
 
         # First priority: players with high containment
         if high_containment_players:
-            best_candidate = max(high_containment_players, key=lambda x: x[1])
+            best_candidate = min(high_containment_players, key=lambda x: x[1])
             return best_candidate[0]
             
         # Second priority: players within distance threshold

@@ -7,3 +7,6 @@ __pycache__/
 !/models/ball_detector_model.pt
 !/models/court_keypoint_detector.pt
 !/models/player_detector.pt
+/stubs/**/*.json
+/output_videos/*.jsonl
+/output_videos/*.mp4

@@ -36,12 +36,12 @@ class TeamAssigner:
         self.team_1_class_name = team_1_class_name
         self.team_2_class_name = team_2_class_name
 
-    def load_model(self):
+    def load_model(self, model_path="patrickjohncyh/fashion-clip"):
         """
         Loads the pre-trained vision model for jersey color classification.
         """
-        self.model = CLIPModel.from_pretrained("patrickjohncyh/fashion-clip")
-        self.processor = CLIPProcessor.from_pretrained("patrickjohncyh/fashion-clip")
+        self.model = CLIPModel.from_pretrained(model_path)
+        self.processor = CLIPProcessor.from_pretrained(model_path)
 
     def get_player_color(self,frame,bbox):
         """

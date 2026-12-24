@@ -11,13 +11,13 @@ sys.path.append(os.path.join(folder_path,"../"))
 from utils import get_foot_position,measure_distance
 
 class TacticalViewConverter:
-    def __init__(self, court_image_path):
+    def __init__(self, court_image_path, length=28.0, width=15.0):
         self.court_image_path = court_image_path
         self.width = 300
         self.height= 161
 
-        self.actual_width_in_meters=28
-        self.actual_height_in_meters=15 
+        self.actual_width_in_meters=length
+        self.actual_height_in_meters=width
 
         self.key_points = [
             # left edge
