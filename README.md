@@ -2,11 +2,11 @@
 
 Turn a basketball clip into an annotated game video. The pipeline tracks players and the ball, estimates possession changes, and plots player positions on a top-down court. The finished AVI overlays team control, passes, interceptions, distance, and estimated speed on the original footage.
 
-This project builds on Abdullah Tarek’s basketball analysis repository. The original project is the reference for the training notebooks, sample footage, and pretrained detector downloads. [Original repository](https://github.com/abdullahtarek/basketball_analysis) · [Original demo video](https://youtu.be/xWpP0LjEUng) · [Downloadable HTML walkthrough](./basketball-analysis-guide.html)
+This project builds on Abdullah Tarek’s basketball analysis repository. The original project is the reference for the training notebooks, sample footage, and pretrained detector downloads. [Original repository](https://github.com/abdullahtarek/basketball_analysis) · [Original demo video](https://youtu.be/xWpP0LjEUng)
 
-## Files you need to add
+## Models and sample footage
 
-The repository includes three sample MP4s in `input_videos/`, the court diagram in `images/`, and the training notebooks. Download the three pretrained weights linked by the original project and save each at the exact path below. The default Git ignore rules exclude `.pt` files.
+The repository includes three sample MP4s in `input_videos/`, the court diagram in `images/`, and the training notebooks. The three pretrained detectors are stored in Git LFS. Install Git LFS before cloning. The table also lists the original downloads.
 
 | Required local path | Purpose | Upstream download |
 | --- | --- | --- |
@@ -21,14 +21,16 @@ Team assignment also loads `patrickjohncyh/fashion-clip` through Transformers. A
 Use Python 3.9 to match the project Dockerfile. Run commands from the repository root so the relative model and court-image paths resolve correctly.
 
 ```bash
+git lfs install
 gh repo clone Atharav001/YOLO-BasketBall-Analysis
 cd YOLO-BasketBall-Analysis
+git lfs pull
 python3.9 -m venv .venv
 source .venv/bin/activate
 python -m pip install -r requirements.txt
 ```
 
-After placing the weights in `models/`, run the first sample and open the resulting AVI in a video player.
+Run the first sample and open the resulting AVI in a video player.
 
 ```bash
 python main.py input_videos/video_1.mp4 \
@@ -46,11 +48,64 @@ A rerun reads cached player tracks, ball detections, court keypoints, and team a
 
 ## How the analysis works
 
-1. **Track players and the ball.** YOLO detects players and ByteTrack links them across frames. A separate ball detector supplies positions that the tracker filters and interpolates across gaps.
-2. **Assign teams.** FashionCLIP compares player crops with two jersey descriptions. The defaults are “white shirt” and “dark blue shirt.” Adjust the prompts in `team_assigner/team_assigner.py` for other uniforms.
-3. **Estimate possession and events.** The possession detector relates the ball location to nearby player boxes. Changes between identified ball holders feed the same-team pass and opposing-team interception counters. Missed detections or switched track IDs can affect these counts.
-4. **Project movement onto the court.** Court landmarks anchor a homography that maps players to the tactical court image. Projected displacements supply distance and speed estimates. The speed calculation assumes 30 FPS by default, independently of the 24 FPS output writer. For other source frame rates, pass the source FPS to `calculate_speed` in `main.py`.
-5. **Render the result.** Drawers combine tracks, possession, team totals, court landmarks, movement estimates, and the tactical inset into one video.
+The CLI and Docker entry point both run `main.py`. Follow the arrows for data dependencies. The three YOLO stages run sequentially in batches of 20 frames. The training notebooks are an optional source of replacement weights.
+
+```mermaid
+flowchart TD
+    train["Roboflow datasets → three training notebooks"] -. replacement weights .-> weights["Local Git LFS detectors"]
+    video["Input video"] --> frames["OpenCV decodes all frames into RAM"]
+    weights --> players["Player YOLO → ByteTrack → player boxes by ID"]
+    weights --> ball["Ball YOLO → highest-confidence Ball box"]
+    weights --> court["Court pose YOLO → image landmarks"]
+    frames --> players
+    frames --> ball
+    frames --> court
+    frames --> teams["Crop players → FashionCLIP → team by ID"]
+    players --> teams
+    prompts["FashionCLIP weights and two jersey descriptions"] --> teams
+    ball --> clean["Reject large jumps → interpolate and backfill boxes"]
+    players --> holder["Box containment or proximity → sustained holder ID"]
+    clean --> holder
+    teams --> events["Compare successive known holders and teams"]
+    holder --> events
+    events --> counts["Same team: pass / different teams: interception"]
+    court --> valid["Validate landmark proportions"]
+    layout["Reference landmarks and court dimensions"] --> valid
+    valid --> project["Fit homography from at least four valid pairs"]
+    layout --> project
+    players -->|box bottom centers| project
+    project --> pos["In-bounds tactical positions by ID"]
+    pos --> dist["Scale displacement to meters and multiply by 0.4"]
+    dist --> speed["Windowed speed estimate at assumed 30 FPS"]
+    frames --> render["Draw overlays on source frames"]
+    players --> render
+    teams --> render
+    holder --> render
+    clean --> render
+    valid --> render
+    counts --> render
+    pos --> render
+    dist --> render
+    speed --> render
+    img["images/basketball_court.png"] --> render
+    render --> out["OpenCV XVID writer → annotated AVI at 24 FPS"]
+```
+
+**Cache behavior.** The player, ball, court and team stages each read a separate pickle from `--stub_path`. A matching frame count bypasses that stage’s computation. A miss writes the new result. Ball boxes and court landmarks are cached before cleanup and validation. All three YOLO models are constructed before the cache checks. FashionCLIP loads only on a team-cache miss.
+
+**Overlay order.** Player IDs, team colors and holder marker → ball marker → court landmarks → frame number → cumulative team control → cumulative passes and interceptions → player distance and speed → tactical court inset. Team control counts each team’s possession frames against all elapsed frames, so unassigned frames can leave the percentages below 100%.
+
+## Improvements for other games
+
+| Priority | Current behavior | Proposed change |
+| --- | --- | --- |
+| 1 · Prevent stale results | Two different clips of equal length can pass every cache check. Changing a detector or jersey prompt can also leave old assignments in place. | Derive a cache directory from the clip identity and record the weights, settings and upstream stage versions. Add a refresh option and print which stages were reused. |
+| 2 · Preserve timing and scale | Speed assumes 30 FPS, playback uses 24 FPS, and displacement includes a fixed 0.4 multiplier. A player seen again after a gap can appear to jump. | Use source timestamps for speed and playback. Calibrate against known court distances and skip motion estimates across tracking gaps or camera cuts. |
+| 3 · Configure a new matchup | The classifier uses “white shirt” and “dark blue shirt” and clears its per-ID decisions every 50 frames. One poor crop can label a player incorrectly. | Accept jersey descriptions and overlay colors as run settings. Combine several clear crops per ID and expose uncertain assignments. |
+| 4 · Handle lost balls and cuts | The jump filter allows 25 pixels per elapsed frame, interpolation can span long gaps, and possession uses a 50-pixel proximity threshold and an 11-frame hold. Apparent holder changes can become events. | Scale distances to player size and durations to seconds. Bound interpolation, retain an unknown state, reset on cuts and suppress events across ambiguous intervals. |
+| 5 · Check court calibration | A frame with fewer than four usable landmarks has no tactical positions. An unstable fit can still move a stationary player on the map. | Score fits by reprojection error and court coverage, expose court dimensions, and report the share of frames suitable for movement statistics. |
+| 6 · Support full games | Decoding retains the entire clip, overlays process frame lists repeatedly, and cumulative counters revisit earlier frames. | Decode and render in bounded chunks, carry tracker and possession state across chunks, use limited lookahead for ball gaps and update totals incrementally. |
+| 7 · Make runs diagnosable | Video I/O assumes readable frames and an available XVID writer. Most results are visible only as overlays. | Validate input, weights, output path and codec at startup. Export timestamped events and tracking coverage. Check known events on short labeled clips spanning different gyms, camera angles, uniforms and frame rates. |
 
 ## Run with Docker
 
