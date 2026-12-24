@@ -2,3 +2,8 @@ __pycache__/
 *.pt
 *.avi
 *.pkl
+.DS_Store
+/basketball-analysis-guide.html
+!/models/ball_detector_model.pt
+!/models/court_keypoint_detector.pt
+!/models/player_detector.pt
