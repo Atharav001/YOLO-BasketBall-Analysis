@@ -1,4 +1,4 @@
-# YOLO Basketball Analysis
+# HoopSIght-basketball-analysis
 
 Turn a basketball clip into an annotated game video. The pipeline tracks players and the ball, estimates possession changes, and plots player positions on a top-down court. The finished AVI overlays team control, passes, interceptions, distance, and estimated speed on the original footage.
 
@@ -22,8 +22,8 @@ Use Python 3.9 to match the project Dockerfile. Run commands from the repository
 
 ```bash
 git lfs install
-gh repo clone Atharav001/YOLO-BasketBall-Analysis
-cd YOLO-BasketBall-Analysis
+gh repo clone Atharav001/HoopSIght-basketball-analysis
+cd HoopSIght-basketball-analysis
 git lfs pull
 python3.9 -m venv .venv
 source .venv/bin/activate
